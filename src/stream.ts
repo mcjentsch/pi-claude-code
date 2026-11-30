@@ -424,6 +424,13 @@ export function streamClaudeCode(
           details: { ...sessionCwd.rejected, fallback: sessionCwd.cwd },
         });
       }
+      if (preparedTools.skipped.length) {
+        appendAssistantMessageDiagnostic(output, {
+          type: "claude-code.skipped-tools",
+          timestamp: Date.now(),
+          details: { tools: preparedTools.skipped },
+        });
+      }
 
       stream.push({ type: "start", partial: output });
       const response = await runClaudeRequest({
@@ -457,15 +464,6 @@ export function streamClaudeCode(
                 type: "claude-code.rate-limit",
                 timestamp: Date.now(),
                 details: response.rateLimit as never,
-              },
-            ]
-          : []),
-        ...(preparedTools.skipped.length
-          ? [
-              {
-                type: "claude-code.skipped-tools",
-                timestamp: Date.now(),
-                details: { tools: preparedTools.skipped } as never,
               },
             ]
           : []),

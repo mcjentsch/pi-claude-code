@@ -286,11 +286,11 @@ test("replays a response that ended before any output once on a fresh worker, an
   await writeFile(executable, toolUseFake, "utf8");
   await chmod(executable, 0o755);
   const model = CLAUDE_CODE_MODELS.find((candidate) => candidate.id === "claude-opus-5-5")!;
-  const run = async (sessionId: string, env: Record<string, string>) => {
+  const run = async (sessionId: string, env: Record<string, string>, messages: unknown[] = [{ role: "user", content: "hi", timestamp: 0 }]) => {
     const log = join(root, `${sessionId}.log`);
     const message = await streamClaudeCode(
       model,
-      { messages: [{ role: "user", content: "hi", timestamp: 0 }] } as never,
+      { messages } as never,
       {
         sessionId,
         env: { PI_CLAUDE_CODE_COMMAND: executable, SPAWN_LOG: log, TOOL_NAME: "x", TOOL_INPUT: "{}", ...env },
@@ -305,9 +305,15 @@ test("replays a response that ended before any output once on a fresh worker, an
     assert.equal(retried.message.stopReason, "toolUse", retried.message.errorMessage);
     assert.equal(retried.spawns, 2);
 
-    const broken = await run("exit-always", { EXIT_SPAWNS: "9" });
+    // A failed turn still reports the tools Claude Code could not see.
+    const parameters = { type: "object", properties: {} };
+    const broken = await run("exit-always", { EXIT_SPAWNS: "9" }, [
+      { role: "system", content: "system", toolsAdded: [{ name: "x".repeat(56), description: "Long", parameters }], timestamp: 0 },
+      { role: "user", content: "hi", timestamp: 0 },
+    ]);
     assert.equal(broken.message.stopReason, "error");
     assert.equal(broken.spawns, 2);
+    assert.ok(broken.message.diagnostics?.some((diagnostic) => diagnostic.type === "claude-code.skipped-tools"));
 
     const streamed = await run("exit-after-event", { EXIT_AFTER_EVENT: "1" });
     assert.equal(streamed.message.stopReason, "error");
@@ -316,6 +322,19 @@ test("replays a response that ended before any output once on a fresh worker, an
     await closeClaudeProcesses();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("reports a tool Claude Code cannot declare in a skipped-tools diagnostic", async () => {
+  const parameters = { type: "object", properties: {} };
+  const long = "x".repeat(56);
+  await withToolUseFake(async (stream) => {
+    const message = await stream({ TOOL_NAME: "mcp__pi__bash", TOOL_INPUT: "{}" }, [
+      { role: "system", content: "system", toolsAdded: [{ name: "bash", description: "Run", parameters }, { name: long, description: "Long", parameters }], timestamp: 0 },
+      { role: "user", content: "hi", timestamp: 0 },
+    ]);
+    const skipped = message.diagnostics?.find((diagnostic) => diagnostic.type === "claude-code.skipped-tools");
+    assert.ok(JSON.stringify(skipped?.details).includes(long));
+  });
 });
 
 test("maps bare or re-cased names of declared tools to Pi's tool and replays the declared name", async () => {
