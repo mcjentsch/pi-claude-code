@@ -10,6 +10,7 @@ import {
   prepareMessages,
   prepareNativeTranscript,
   prepareTools,
+  MAX_TOOL_NAME,
   TOOL_PREFIX,
 } from "../src/transcript.ts";
 
@@ -343,18 +344,8 @@ test("keeps real results around a system message and fills only the missing call
   assert.deepEqual(out.filter((m) => m.role === "toolResult").map((m) => (m as { toolCallId: string }).toolCallId), ["b", "a"]);
 });
 
-test("leaves a history that ends on an unanswered call alone", () => {
-  const assistant: AssistantMessage = {
-    role: "assistant", api: "test", provider: "claude-code", model: "sonnet",
-    content: [{ type: "toolCall", id: "t1", name: "bash", arguments: {} }],
-    usage, stopReason: "toolUse", timestamp: 1,
-  };
-  const out = prepareMessages([assistant], { provider: "claude-code", api: "test", id: "sonnet" } as Model<any>);
-  assert.deepEqual(out.map((m) => m.role), ["assistant"]);
-});
-
-test("accepts a 55-character tool name and refuses 56, naming it", () => {
+test("accepts a tool name at the limit and refuses one over it, naming it", () => {
   const tool = (name: string) => ({ name, description: "d", parameters: { type: "object", properties: {} } }) as unknown as Tool;
-  assert.doesNotThrow(() => prepareTools([tool("a".repeat(55))]));
-  assert.throws(() => prepareTools([tool("a".repeat(56))]), /at most 55 characters \(got "a{56}"\)/);
+  assert.doesNotThrow(() => prepareTools([tool("a".repeat(MAX_TOOL_NAME))]));
+  assert.throws(() => prepareTools([tool("a".repeat(MAX_TOOL_NAME + 1))]), new RegExp(`at most ${MAX_TOOL_NAME} characters \\(got "a{${MAX_TOOL_NAME + 1}}"\\)`));
 });

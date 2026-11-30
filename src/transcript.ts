@@ -54,13 +54,18 @@ function sanitizeSurrogates(text: string): string {
   return text.replace(/[\uD800-\uDFFF]/gu, "\uFFFD");
 }
 
+const ANTHROPIC_NAME_MAX = 64;
+export const MAX_TOOL_NAME = ANTHROPIC_NAME_MAX - TOOL_PREFIX.length;
+
 function nativeToolUseId(id: string): string {
-  return id.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+  return id.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, ANTHROPIC_NAME_MAX);
 }
 
 // The API needs each tool_use answered by a tool_result in the very next message. A chat interrupted mid-tool (a user
 // message typed while it ran) saved the call without one, and every later request fails with a 400. Answer the call
-// with a placeholder, and drop a result that has no call right before it.
+// with a placeholder, and drop a result that has no call right before it. pi-ai's transformMessages does the same for
+// its own providers; it differs here in the placeholder text, in dropping (not keeping) a stray result, and in not
+// skipping errored turns or replacing images.
 function repairToolPairs(messages: Message[]): Message[] {
   const out: Message[] = [];
   for (let i = 0; i < messages.length; i++) {
@@ -81,10 +86,8 @@ function repairToolPairs(messages: Message[]): Message[] {
         out.push(next);
       }
     }
-    // History ending on a bare call is not a stranded one: leave it so the request is refused as before.
-    const atEnd = i + 1 >= messages.length && !answered.size;
     for (const call of calls) {
-      if (answered.has(call.id) || atEnd) continue;
+      if (answered.has(call.id)) continue;
       out.push({
         role: "toolResult",
         toolCallId: call.id,
@@ -348,8 +351,8 @@ export function prepareTools(tools: Tool[]): {
   const nativeTools: Array<Record<string, unknown>> = [];
 
   for (const tool of tools) {
-    if (!/^[A-Za-z0-9_-]{1,55}$/u.test(tool.name) || names.has(tool.name)) {
-      throw new Error(`Claude Code tool names must be unique ASCII identifiers of at most 55 characters (got "${tool.name}")`);
+    if (!/^[A-Za-z0-9_-]+$/u.test(tool.name) || tool.name.length > MAX_TOOL_NAME || names.has(tool.name)) {
+      throw new Error(`Claude Code tool names must be unique ASCII identifiers of at most ${MAX_TOOL_NAME} characters (got "${tool.name}")`);
     }
     names.add(tool.name);
     const schema = normalizeInputSchema(tool.parameters);
