@@ -89,7 +89,10 @@ tool execution. In particular, it:
   it may have downscaled them and added a note on how to map coordinates back
   to the original. Images Claude Code removed to fit its media limit (assumed
   to be the oldest) stay removed, with its note in their place; this is the
-  one exception to the line-up check below. Workers also disable auto-memory, CLAUDE.md loading,
+  one exception to the line-up check below. Pi's history is shaped the way
+  Claude Code sends it: blank user text is dropped, failed tool results are sent
+  as text only (Claude Code drops their images), and a scale note Pi wrote
+  itself after an image is kept once, not doubled with Claude Code's. Workers also disable auto-memory, CLAUDE.md loading,
   the silent-turn reminder and attachments, so those reminders are not
   created in the first place. Attachments matter because Claude Code puts
   some of them, such as the "@-mentioned" notice for any `@token` in Pi's
@@ -126,6 +129,12 @@ left out of the request instead of failing it, and the response carries a
 `claude-code.skipped-tools` diagnostic. The tool stays registered in Pi; Claude
 only cannot see it. Long MCP tool names (`mcp__<server>__<tool>`) are the usual
 cause.
+
+A tool call that names a declared tool without its prefix is mapped to that
+tool, and one that differs only in casing is mapped when exactly one declared
+tool matches; replay sends the declared name. A top-level argument the model
+sent as a JSON string where the schema declares an array or object is parsed
+back when it parses to that type, so renderers get the value they expect.
 
 Exact mid-conversation tool additions and removals, including prompt-cache
 preservation, work only on supported models. Other cases fall back to the
