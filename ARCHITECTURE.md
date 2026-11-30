@@ -92,7 +92,8 @@ tool execution. In particular, it:
   in order and drops the rest. It keeps Claude Code's copies of images, because
   it may have downscaled them and added a note on how to map coordinates back
   to the original. Images Claude Code removed to fit its media limit (assumed
-  to be the oldest) stay removed, with its note in their place; this is the
+  to be the oldest) stay removed: one inside a tool result leaves Claude Code's
+  note in its place, one directly in a user message leaves nothing; this is the
   one exception to the line-up check below. A user message left with no content
   that way gets Pi's own copy of that note, because the API rejects empty content. Pi's history is shaped the way
   Claude Code sends it: blank user text is dropped, failed tool results are sent

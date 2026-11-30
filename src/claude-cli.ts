@@ -812,7 +812,8 @@ function countImages(blocks: unknown[]): number {
  * downscale them and add a coordinate note, so its copies are kept. In a long
  * session it also removes the oldest images to fit its media limits; those
  * stay removed (sending them back would only hit the same limit), along with
- * the note Claude Code leaves in their place.
+ * the note Claude Code leaves in place of one inside a tool result (an image
+ * directly in a user message leaves none).
  */
 function alignCanonicalContent(canonical: unknown[], wire: unknown[], where: string): unknown[] {
   const output: unknown[] = [];
