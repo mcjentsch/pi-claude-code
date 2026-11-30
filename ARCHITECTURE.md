@@ -95,7 +95,7 @@ tool execution. In particular, it:
   to be the oldest) stay removed: one inside a tool result leaves Claude Code's
   note in its place, one directly in a user message leaves nothing; this is the
   one exception to the line-up check below. A user message left with no content
-  that way gets Pi's own copy of that note, because the API rejects empty content. Pi's history is shaped the way
+  that way gets Pi's own copy of the media-removed note, because the API rejects empty content. Pi's history is shaped the way
   Claude Code sends it: blank user text is dropped, failed tool results are sent
   as text only (Claude Code drops their images), and a scale note Pi wrote
   itself after an image is kept once, not doubled with Claude Code's. Workers also disable auto-memory, CLAUDE.md loading,
