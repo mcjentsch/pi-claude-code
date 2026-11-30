@@ -908,7 +908,8 @@ export function rewriteInitialRequest(
   };
   let messages = payload.messages;
   const first = messages?.[0];
-  if (first?.role !== "user" || !Array.isArray(first.content)) {
+  // Claude Code sends a slash-like first prompt (e.g. a pasted image path) as a string; restoreCanonicalUserContent normalizes it.
+  if (first?.role !== "user" || (typeof first.content !== "string" && !Array.isArray(first.content))) {
     throw new Error("Claude Code request is missing its initial user message");
   }
   if (messages) restoreCanonicalUserContent(messages, frames);
