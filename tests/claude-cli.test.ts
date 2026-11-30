@@ -1123,4 +1123,56 @@ test("lines up a failed tool result that had images with Claude Code's text-only
   assert.deepEqual(withoutMarkers(rewrite(wire, frames)[2]?.content), [failed]);
   assert.equal(failed.content, "Script failed\n[Image saved to /tmp/shot.png]\nScript error: ENOENT");
 });
+test("keeps replaying a long session after Claude Code removes its oldest images", () => {
+  // Claude Code caps the images in one request. Past the cap it removes the
+  // oldest ones itself, so the request no longer holds every image Pi sent.
+  const removed =
+    "[media removed: request limit. You have already seen this, and what you concluded from it still stands. " +
+    "It made room for newer images and documents. Re-reading pushes out others and re-sends everything, so don't re-read them all.]";
+  const image = (data: string): Block => ({ type: "image", source: { type: "base64", media_type: "image/png", data } });
+  const toolUse = (id: string): WireMessage => ({
+    role: "assistant",
+    content: [{ type: "tool_use", id, name: "read", input: {} }],
+  });
+  const frames = framesFor([
+    { role: "user", content: [image("pasted-old"), text("compare these"), image("pasted-new")] },
+    toolUse("t1"),
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: [text("old screenshot"), image("old")] }] },
+    toolUse("t2"),
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t2", content: [text("new screenshot"), image("new")] }] },
+  ]);
 
+  const rewritten = rewrite(
+    [
+      // A removed image in the user's own message leaves nothing behind.
+      { role: "user", content: [text(memory), text("compare these"), image("pasted-new")] },
+      toolUse("t1"),
+      // Inside a tool result, a note takes the removed image's place.
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: [text("old screenshot"), text(removed)] }] },
+      toolUse("t2"),
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "t2", content: [text("new screenshot"), image("new")] }] },
+    ],
+    frames,
+  );
+
+  // The removal is Claude Code's call: sending the image back would only hit
+  // the same limit, so the request goes out as Claude Code trimmed it.
+  assert.deepEqual(rewritten[0]?.content, [text("compare these"), image("pasted-new")]);
+  assert.deepEqual(rewritten[2]?.content, [
+    { type: "tool_result", tool_use_id: "t1", content: [text("old screenshot"), text(removed)] },
+  ]);
+  // Images that still fit are untouched.
+  assert.deepEqual(rewritten[4]?.content, [
+    { type: "tool_result", tool_use_id: "t2", content: [text("new screenshot"), image("new")] },
+  ]);
+});
+
+
+test("keeps a user message whose only image Claude Code removed non-empty", () => {
+  const image: Block = { type: "image", source: { type: "base64", media_type: "image/png", data: "shot" } };
+  const toolUse: WireMessage = { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "read", input: {} }] };
+  const result: WireMessage = { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: [image] }] };
+  const frames = framesFor([{ role: "user", content: [image] }, toolUse, result]);
+  const rewritten = rewrite([{ role: "user", content: [] }, toolUse, result], frames);
+  assert.deepEqual(rewritten[0]?.content, [text("[media removed: request limit.]")]);
+});

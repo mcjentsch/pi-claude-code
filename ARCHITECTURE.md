@@ -85,7 +85,9 @@ tool execution. In particular, it:
   account email, attachments). The relay matches Pi's blocks to Claude Code's
   in order and drops the rest. It keeps Claude Code's copies of images, because
   it may have downscaled them and added a note on how to map coordinates back
-  to the original. Workers also disable auto-memory, CLAUDE.md loading,
+  to the original. Images Claude Code removed to fit its media limit (assumed
+  to be the oldest) stay removed, with its note in their place; this is the
+  one exception to the line-up check below. Workers also disable auto-memory, CLAUDE.md loading,
   the silent-turn reminder and attachments, so those reminders are not
   created in the first place. Attachments matter because Claude Code puts
   some of them, such as the "@-mentioned" notice for any `@token` in Pi's
