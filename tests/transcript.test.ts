@@ -10,6 +10,7 @@ import {
   prepareMessages,
   prepareNativeTranscript,
   prepareTools,
+  resolveToolName,
   MAX_TOOL_NAME,
   TOOL_PREFIX,
 } from "../src/transcript.ts";
@@ -470,3 +471,13 @@ test("sends error tool results as text only because Claude Code drops their imag
   assert.equal((succeeded!.content as unknown[]).length, 3);
 });
 
+
+test("resolves prefixed, bare and re-cased tool names, never guessing between two", () => {
+  const names = new Set(["bash", "read", "Grep", "grep"]);
+  assert.deepEqual(resolveToolName("Bash", names), { name: "bash", known: true });
+  assert.deepEqual(resolveToolName("MCP__PI__Read", names), { name: "read", known: true });
+  assert.deepEqual(resolveToolName("grep", names), { name: "grep", known: true });
+  assert.deepEqual(resolveToolName("GREP", names), { name: "GREP", known: false });
+  assert.deepEqual(resolveToolName("MCP__PI__Foo", names), { name: "MCP__PI__Foo", known: false });
+  assert.deepEqual(resolveToolName("mcp__pi__powershell", names), { name: "powershell", known: false });
+});

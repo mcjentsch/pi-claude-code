@@ -6,6 +6,7 @@ import test from "node:test";
 import { closeClaudeProcesses } from "../src/claude-cli.ts";
 import { CLAUDE_CODE_MODELS } from "../src/model-catalog.ts";
 import { streamClaudeCode } from "../src/stream.ts";
+import { prepareFrames, TOOL_PREFIX } from "../src/transcript.ts";
 
 test("hands Pi a tool call for a tool it never declared", async () => {
   const root = await mkdtemp(join(tmpdir(), "pi-claude-code-stream-"));
@@ -211,6 +212,78 @@ for await (const line of input) {
       reason: "not-a-directory",
       fallback: process.cwd(),
     });
+  } finally {
+    await closeClaudeProcesses();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("maps bare or re-cased names of declared tools to Pi's tool and replays the declared name", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-claude-code-names-"));
+  const executable = join(root, "fake-claude.mjs");
+  await writeFile(
+    executable,
+    `#!/usr/bin/env node
+import readline from "node:readline";
+if (process.argv.includes("auth") && process.argv.includes("status")) {
+  console.log(JSON.stringify({loggedIn: true, authMethod: "claude.ai", subscriptionType: "test"}));
+  process.exit(0);
+}
+const input = readline.createInterface({input: process.stdin, crlfDelay: Infinity});
+for await (const line of input) {
+  const frame = JSON.parse(line);
+  if (frame.type === "control_request" && frame.request?.subtype === "initialize") {
+    console.log(JSON.stringify({type: "control_response", response: {subtype: "success", request_id: frame.request_id, response: {models: []}}}));
+    continue;
+  }
+  if (frame.type !== "user") continue;
+  const usage = {input_tokens: 3, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0};
+  const block = {type: "tool_use", id: "toolu_1", name: process.env.TOOL_NAME, input: {}};
+  for (const event of [
+    {type: "message_start", message: {id: "m", role: "assistant", content: [], usage}},
+    {type: "content_block_start", index: 0, content_block: block},
+    {type: "content_block_delta", index: 0, delta: {type: "input_json_delta", partial_json: '{"command":"ls"}'}},
+    {type: "content_block_stop", index: 0},
+    {type: "message_delta", delta: {stop_reason: "tool_use"}, usage},
+    {type: "message_stop"}]) console.log(JSON.stringify({type: "stream_event", event}));
+  console.log(JSON.stringify({type: "assistant", message: {id: "m", role: "assistant", content: [{...block, input: {command: "ls"}}], stop_reason: "tool_use", usage}}));
+  console.log(JSON.stringify({type: "result", subtype: "error_max_turns", is_error: true, usage}));
+}
+`,
+    "utf8",
+  );
+  await chmod(executable, 0o755);
+  const model = CLAUDE_CODE_MODELS.find((candidate) => candidate.id === "claude-opus-5-5")!;
+  const bash = { name: "bash", description: "Run", parameters: { type: "object", properties: { command: { type: "string" } } } };
+  const run = async (name: string) => {
+    const message = await streamClaudeCode(
+      model,
+      {
+        messages: [
+          { role: "system", content: "system", toolsAdded: [bash], timestamp: 0 },
+          { role: "user", content: "list files", timestamp: 0 },
+        ],
+      } as never,
+      { env: { PI_CLAUDE_CODE_COMMAND: executable, TOOL_NAME: name }, timeoutMs: 5_000, cacheRetention: "none" } as never,
+    ).result();
+    assert.equal(message.stopReason, "toolUse", message.errorMessage);
+    const replayed = prepareFrames([
+      { role: "user", content: "list files", timestamp: 0 },
+      message,
+      { role: "toolResult", toolCallId: "toolu_1", toolName: "bash", content: [{ type: "text", text: "a" }], isError: false, timestamp: 1 },
+    ]);
+    return [
+      message.content.map((block) => (block.type === "toolCall" ? block.name : block.type)),
+      (replayed[1]!.message.content as Array<{ name?: string }>).map((block) => block.name),
+    ];
+  };
+
+  try {
+    for (const name of ["bash", "Bash", "mcp__pi__Bash", "mcp__pi__bash"]) {
+      assert.deepEqual(await run(name), [["bash"], [`${TOOL_PREFIX}bash`]], name);
+    }
+    // An unknown name passes through unchanged, so Pi answers "not found" and the model can recover.
+    assert.deepEqual(await run("powershell"), [["powershell"], ["powershell"]]);
   } finally {
     await closeClaudeProcesses();
     await rm(root, { recursive: true, force: true });
