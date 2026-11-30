@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -226,6 +226,9 @@ if (process.argv.includes("auth") && process.argv.includes("status")) {
   console.log(JSON.stringify({loggedIn: true, authMethod: "claude.ai", subscriptionType: "test"}));
   process.exit(0);
 }
+const fs = await import("node:fs");
+if (process.env.SPAWN_LOG) fs.appendFileSync(process.env.SPAWN_LOG, "spawn\\n");
+const spawns = process.env.SPAWN_LOG ? fs.readFileSync(process.env.SPAWN_LOG, "utf8").trim().split("\\n").length : 0;
 const input = readline.createInterface({input: process.stdin, crlfDelay: Infinity});
 for await (const line of input) {
   const frame = JSON.parse(line);
@@ -234,6 +237,12 @@ for await (const line of input) {
     continue;
   }
   if (frame.type !== "user") continue;
+  // EXIT_SPAWNS=n: spawns 1..n exit silently. EXIT_AFTER_EVENT: every spawn streams one event, then exits.
+  if (spawns > 0 && spawns <= Number(process.env.EXIT_SPAWNS ?? 0)) process.exit(0);
+  if (process.env.EXIT_AFTER_EVENT) {
+    console.log(JSON.stringify({type: "stream_event", event: {type: "message_start", message: {id: "m", role: "assistant", content: [], usage: {input_tokens: 3, output_tokens: 1}}}}));
+    process.exit(0);
+  }
   const usage = {input_tokens: 3, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0};
   const block = {type: "tool_use", id: "toolu_1", name: process.env.TOOL_NAME, input: {}};
   const json = process.env.TOOL_INPUT;
@@ -270,6 +279,44 @@ async function withToolUseFake(body: (run: (env: Record<string, string>, message
     await rm(root, { recursive: true, force: true });
   }
 }
+
+test("replays a response that ended before any output once on a fresh worker, and not after output", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-claude-code-retry-"));
+  const executable = join(root, "fake-claude.mjs");
+  await writeFile(executable, toolUseFake, "utf8");
+  await chmod(executable, 0o755);
+  const model = CLAUDE_CODE_MODELS.find((candidate) => candidate.id === "claude-opus-5-5")!;
+  const run = async (sessionId: string, env: Record<string, string>) => {
+    const log = join(root, `${sessionId}.log`);
+    const message = await streamClaudeCode(
+      model,
+      { messages: [{ role: "user", content: "hi", timestamp: 0 }] } as never,
+      {
+        sessionId,
+        env: { PI_CLAUDE_CODE_COMMAND: executable, SPAWN_LOG: log, TOOL_NAME: "x", TOOL_INPUT: "{}", ...env },
+        timeoutMs: 5_000,
+        cacheRetention: "none",
+      } as never,
+    ).result();
+    return { message, spawns: (await readFile(log, "utf8")).trim().split("\n").length };
+  };
+  try {
+    const retried = await run("exit-first", { EXIT_SPAWNS: "1" });
+    assert.equal(retried.message.stopReason, "toolUse", retried.message.errorMessage);
+    assert.equal(retried.spawns, 2);
+
+    const broken = await run("exit-always", { EXIT_SPAWNS: "9" });
+    assert.equal(broken.message.stopReason, "error");
+    assert.equal(broken.spawns, 2);
+
+    const streamed = await run("exit-after-event", { EXIT_AFTER_EVENT: "1" });
+    assert.equal(streamed.message.stopReason, "error");
+    assert.equal(streamed.spawns, 1);
+  } finally {
+    await closeClaudeProcesses();
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test("maps bare or re-cased names of declared tools to Pi's tool and replays the declared name", async () => {
   const bash = { name: "bash", description: "Run", parameters: { type: "object", properties: { command: { type: "string" } } } };

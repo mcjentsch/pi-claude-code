@@ -62,7 +62,9 @@ Linear conversations may reuse a warm Claude Code process. Only exact linear
 continuations reuse one. Branches, edits, configuration changes, errors, and
 tool-use boundaries fall back to a fresh process, which replays Pi's full
 conversation. At most two processes are retained, and no process is retained
-for more than five minutes.
+for more than five minutes. A turn that fails on a warm process, or ends
+incomplete on any process, before it streams output or reaches the API is
+replayed once on a fresh process.
 
 ## Local turn relay
 
