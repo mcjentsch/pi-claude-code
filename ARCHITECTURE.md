@@ -10,6 +10,10 @@ communication through the official Claude Code CLI. It talks to Claude Code
 through Claude Code's native `stream-json` protocol and translates streamed
 responses back into Pi's message format.
 
+Each discovered model is started with the exact model id its alias resolved to
+(keeping `[1m]`), not the alias, because Claude Code repoints `opus`, `sonnet`
+and `haiku` at newer models. Only `default` and unresolved rows use their alias.
+
 Pi remains responsible for conversation history, approvals, compaction, and tool
 execution. The extension exposes Pi's tools to Claude Code through an inert MCP
 inventory. Claude can request a tool, but Claude Code cannot execute it; the
