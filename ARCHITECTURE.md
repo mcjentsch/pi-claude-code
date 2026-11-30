@@ -89,7 +89,8 @@ tool execution. In particular, it:
   it may have downscaled them and added a note on how to map coordinates back
   to the original. Images Claude Code removed to fit its media limit (assumed
   to be the oldest) stay removed, with its note in their place; this is the
-  one exception to the line-up check below. Pi's history is shaped the way
+  one exception to the line-up check below. A user message left with no content
+  that way gets Pi's own copy of that note, because the API rejects empty content. Pi's history is shaped the way
   Claude Code sends it: blank user text is dropped, failed tool results are sent
   as text only (Claude Code drops their images), and a scale note Pi wrote
   itself after an image is kept once, not doubled with Claude Code's. Workers also disable auto-memory, CLAUDE.md loading,

@@ -787,13 +787,15 @@ function isImageScaleNote(block: unknown): boolean {
   );
 }
 
-/** Claude Code's note in place of an image it removed to keep the request under its media limits. */
+/** Start of Claude Code's note in place of an image it removed to keep the request under its media limits. */
+const MEDIA_REMOVED_NOTE = "[media removed: request limit.";
+
 function isMediaRemovedNote(block: unknown): boolean {
   return (
     isBlock(block) &&
     block.type === "text" &&
     typeof block.text === "string" &&
-    block.text.startsWith("[media removed: request limit.")
+    block.text.startsWith(MEDIA_REMOVED_NOTE)
   );
 }
 
@@ -875,7 +877,7 @@ function restoreCanonicalUserContent(messages: NativeRequestMessage[], frames: N
       ?.cache_control;
     const content = alignCanonicalContent(canonical[index]!.message.content, wire, `user message ${index}`);
     // Only a removed image can empty a message (blank text never reaches a frame); the API rejects empty content.
-    if (!content.length) content.push({ type: "text", text: "[media removed: request limit.]" });
+    if (!content.length) content.push({ type: "text", text: `${MEDIA_REMOVED_NOTE}]` });
     if (marker && content.length) {
       content[content.length - 1] = { ...(content.at(-1) as ContentBlock), cache_control: structuredClone(marker) };
     }
