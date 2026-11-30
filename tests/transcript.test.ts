@@ -64,6 +64,11 @@ test("prepares replay frames and groups tool results", () => {
   assert.equal(frames.length, 3);
   assert.equal(frames[0]?.shouldQuery, false);
   assert.equal(frames[1]?.type, "assistant");
+  // Claude Code strips signed thinking from turns whose model it can't confirm.
+  assert.equal(frames[1]?.message.model, "sonnet");
+  // The model that answered wins over the alias the turn was requested with.
+  const answered = prepareFrames(messages.with(2, { ...assistant, model: "default", responseModel: "claude-opus-5-5" }));
+  assert.equal(answered[1]?.message.model, "claude-opus-5-5");
   assert.equal((frames[1]?.message.content[2] as { name: string }).name, `${TOOL_PREFIX}read`);
   assert.equal(frames[2]?.message.content.length, 2);
   assert.equal(frames[2]?.shouldQuery, undefined);
@@ -303,4 +308,53 @@ test("normalizes foreign tool call ids and drops foreign reasoning before replay
   assert.match(toolUse[1]!.id, /^[a-zA-Z0-9_-]{1,64}$/u);
   assert.equal((frames[2]?.message.content[0] as { tool_use_id: string }).tool_use_id, toolUse[1]!.id);
   assert.deepEqual(messages, original);
+});
+
+test("answers an interrupted tool call and drops a stray result", () => {
+  const assistant: AssistantMessage = {
+    role: "assistant", api: "test", provider: "claude-code", model: "sonnet",
+    content: [{ type: "toolCall", id: "t1", name: "bash", arguments: {} }],
+    usage, stopReason: "toolUse", timestamp: 1,
+  };
+  const messages: Message[] = [
+    { role: "user", content: "go", timestamp: 0 },
+    assistant,
+    { role: "user", content: "stop", timestamp: 2 },
+    { role: "toolResult", toolCallId: "gone", toolName: "bash", content: [{ type: "text", text: "x" }], isError: false, timestamp: 3 },
+  ];
+  const out = prepareMessages(messages, { provider: "claude-code", api: "test", id: "sonnet" } as Model<any>);
+  assert.deepEqual(out.map((m) => m.role), ["user", "assistant", "toolResult", "user"]);
+  assert.equal((out[2] as { toolCallId: string }).toolCallId, "t1");
+});
+
+test("keeps real results around a system message and fills only the missing call", () => {
+  const assistant: AssistantMessage = {
+    role: "assistant", api: "test", provider: "claude-code", model: "sonnet",
+    content: [
+      { type: "toolCall", id: "a", name: "bash", arguments: {} },
+      { type: "toolCall", id: "b", name: "bash", arguments: {} },
+    ],
+    usage, stopReason: "toolUse", timestamp: 1,
+  };
+  const sys = { role: "system", content: "note", timestamp: 2 } as unknown as Message;
+  const real: Message = { role: "toolResult", toolCallId: "b", toolName: "bash", content: [{ type: "text", text: "real" }], isError: false, timestamp: 3 };
+  const out = prepareMessages([assistant, sys, real], { provider: "claude-code", api: "test", id: "sonnet" } as Model<any>);
+  assert.deepEqual(out.map((m) => m.role), ["assistant", "toolResult", "toolResult", "system"]);
+  assert.deepEqual(out.filter((m) => m.role === "toolResult").map((m) => (m as { toolCallId: string }).toolCallId), ["b", "a"]);
+});
+
+test("leaves a history that ends on an unanswered call alone", () => {
+  const assistant: AssistantMessage = {
+    role: "assistant", api: "test", provider: "claude-code", model: "sonnet",
+    content: [{ type: "toolCall", id: "t1", name: "bash", arguments: {} }],
+    usage, stopReason: "toolUse", timestamp: 1,
+  };
+  const out = prepareMessages([assistant], { provider: "claude-code", api: "test", id: "sonnet" } as Model<any>);
+  assert.deepEqual(out.map((m) => m.role), ["assistant"]);
+});
+
+test("accepts a 55-character tool name and refuses 56, naming it", () => {
+  const tool = (name: string) => ({ name, description: "d", parameters: { type: "object", properties: {} } }) as unknown as Tool;
+  assert.doesNotThrow(() => prepareTools([tool("a".repeat(55))]));
+  assert.throws(() => prepareTools([tool("a".repeat(56))]), /at most 55 characters \(got "a{56}"\)/);
 });

@@ -58,9 +58,50 @@ function nativeToolUseId(id: string): string {
   return id.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
 }
 
+// The API needs each tool_use answered by a tool_result in the very next message. A chat interrupted mid-tool (a user
+// message typed while it ran) saved the call without one, and every later request fails with a 400. Answer the call
+// with a placeholder, and drop a result that has no call right before it.
+function repairToolPairs(messages: Message[]): Message[] {
+  const out: Message[] = [];
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i];
+    if (message.role === "toolResult") continue;
+    out.push(message);
+    if (message.role !== "assistant") continue;
+    const calls = message.content.filter((block) => block.type === "toolCall");
+    if (!calls.length) continue;
+    const ids = new Set(calls.map((block) => block.id));
+    const answered = new Set<string>();
+    const held: Message[] = [];  // a system message between a call and its results is transparent (pi-ai holds it back too)
+    for (; messages[i + 1]?.role === "toolResult" || (messages[i + 1]?.role as string) === "system"; i++) {
+      const next = messages[i + 1];
+      if (next.role !== "toolResult") held.push(next);
+      else if (ids.has(next.toolCallId) && !answered.has(next.toolCallId)) {
+        answered.add(next.toolCallId);
+        out.push(next);
+      }
+    }
+    // History ending on a bare call is not a stranded one: leave it so the request is refused as before.
+    const atEnd = i + 1 >= messages.length && !answered.size;
+    for (const call of calls) {
+      if (answered.has(call.id) || atEnd) continue;
+      out.push({
+        role: "toolResult",
+        toolCallId: call.id,
+        toolName: call.name,
+        content: [{ type: "text", text: "Interrupted before this tool returned a result." }],
+        isError: true,
+        timestamp: message.timestamp,
+      });
+    }
+    out.push(...held);
+  }
+  return out;
+}
+
 export function prepareMessages(messages: Message[], model: Model<any>): Message[] {
   const toolCallIds = new Map<string, string>();
-  return messages.map((message) => {
+  return repairToolPairs(messages).map((message) => {
     if (message.role === "toolResult") {
       const id = toolCallIds.get(message.toolCallId);
       return id && id !== message.toolCallId ? { ...message, toolCallId: id } : message;
@@ -212,6 +253,7 @@ export function prepareFrames(messages: Message[]): NativeFrame[] {
 
     let role: "user" | "assistant";
     let blocks: unknown[];
+    let model: string | undefined;
 
     if (message.role === "user") {
       role = "user";
@@ -219,6 +261,9 @@ export function prepareFrames(messages: Message[]): NativeFrame[] {
     } else if (message.role === "assistant") {
       role = "assistant";
       blocks = assistantContent(message);
+      // Claude Code strips signed thinking from replayed turns whose model it can't confirm.
+      // Prefer the model that answered: aliases like "default" can't be confirmed and may move.
+      model = message.responseModel ?? message.model;
     } else {
       role = "user";
       blocks = [
@@ -236,7 +281,7 @@ export function prepareFrames(messages: Message[]): NativeFrame[] {
     if (role === "user" && previous?.type === "user") {
       previous.message.content.push(...blocks);
     } else {
-      frames.push({ type: role, message: { role, content: blocks } });
+      frames.push({ type: role, message: { role, content: blocks, ...(model && { model }) } });
     }
   }
 
@@ -303,8 +348,8 @@ export function prepareTools(tools: Tool[]): {
   const nativeTools: Array<Record<string, unknown>> = [];
 
   for (const tool of tools) {
-    if (!/^[A-Za-z0-9_-]{1,50}$/u.test(tool.name) || names.has(tool.name)) {
-      throw new Error("Claude Code tool names must be unique ASCII identifiers of at most 50 characters");
+    if (!/^[A-Za-z0-9_-]{1,55}$/u.test(tool.name) || names.has(tool.name)) {
+      throw new Error(`Claude Code tool names must be unique ASCII identifiers of at most 55 characters (got "${tool.name}")`);
     }
     names.add(tool.name);
     const schema = normalizeInputSchema(tool.parameters);

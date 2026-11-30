@@ -9,7 +9,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { registerSessionResourceCleanup } from "@earendil-works/pi-ai";
 import { TurnRelay } from "./turn-relay.ts";
 import { usageCreditsAllowed, usageCreditsChargeError, type RateLimitInfo } from "./billing.ts";
-import { envFlagEnabled } from "./env.ts";
+import { envFlagEnabled, shortCache } from "./env.ts";
 import type { DiscoveredClaudeModel } from "./model-catalog.ts";
 import type {
   AnthropicStreamEvent,
@@ -886,6 +886,12 @@ export function rewriteInitialRequest(
   }
   if (initialSystemMessages?.length || nativeSystemInjections) setReplayCacheBreakpoints(messages!);
 
+  // Short mode: rewrite every marker, Claude Code's own too; a 1h marker after a 5m one is a 400.
+  if (shortCache()) {
+    return Buffer.from(
+      JSON.stringify(payload, (key, value) => (key === "cache_control" && value?.type === "ephemeral" ? { ...value, ttl: "5m" } : value)),
+    );
+  }
   return Buffer.from(JSON.stringify(payload));
 }
 
@@ -917,7 +923,8 @@ function frameHistoryHash(frames: NativeFrame[]): string {
   return digest(
     frames.map((frame) => ({
       type: frame.type,
-      message: frame.message,
+      // Allowlist: commit() builds its frame without the replay-only model tag; add new frame fields here too.
+      message: { role: frame.message.role, content: frame.message.content },
     })),
   );
 }
