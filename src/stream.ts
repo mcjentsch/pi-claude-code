@@ -33,6 +33,7 @@ import {
   prepareNativeTranscript,
   prepareTools,
   resolveToolName,
+  coerceStringifiedArguments,
 } from "./transcript.ts";
 
 interface IndexedText {
@@ -126,7 +127,9 @@ function comparableContent(content: AssistantMessage["content"]): unknown[] {
   });
 }
 
-function nativeContent(content: NativeContentBlock[], toolNames: Set<string>): AssistantMessage["content"] {
+type ToolSchemas = ReadonlyMap<string, Record<string, unknown>>;
+
+function nativeContent(content: NativeContentBlock[], toolNames: Set<string>, schemas: ToolSchemas): AssistantMessage["content"] {
   const converted: AssistantMessage["content"] = [];
   for (const block of content) {
     if (block.type === "text") {
@@ -145,7 +148,8 @@ function nativeContent(content: NativeContentBlock[], toolNames: Set<string>): A
         redacted: true,
       });
     } else if (block.type === "tool_use") {
-      converted.push({ type: "toolCall", id: block.id, name: resolveToolName(block.name, toolNames).name, arguments: block.input as never });
+      const name = resolveToolName(block.name, toolNames).name;
+      converted.push({ type: "toolCall", id: block.id, name, arguments: coerceStringifiedArguments(block.input, schemas.get(name)) as never });
     }
   }
   return converted;
@@ -160,6 +164,7 @@ class EventTranslator {
     private readonly output: AssistantMessage,
     private readonly stream: AssistantMessageEventStream,
     private readonly toolNames: Set<string>,
+    private readonly schemas: ToolSchemas,
   ) {}
 
   event(event: AnthropicStreamEvent): void {
@@ -196,7 +201,7 @@ class EventTranslator {
     usage: NativeUsage,
     initialSystemMessages?: unknown[],
   ): void {
-    const authoritative = nativeContent(message.content, this.toolNames);
+    const authoritative = nativeContent(message.content, this.toolNames, this.schemas);
     if (!this.sawContentEvent) {
       this.emitComplete(authoritative);
     } else if (JSON.stringify(comparableContent(this.output.content)) !== JSON.stringify(comparableContent(authoritative))) {
@@ -268,9 +273,13 @@ class EventTranslator {
       block.thinkingSignature = (block.thinkingSignature ?? "") + delta.signature;
     } else if (delta.type === "input_json_delta" && block.type === "toolCall") {
       block.partialJson += delta.partial_json;
-      block.arguments = parseArguments(block.partialJson, block.arguments);
+      block.arguments = this.toolArguments(block);
       this.stream.push({ type: "toolcall_delta", contentIndex, delta: delta.partial_json, partial: this.output });
     }
+  }
+
+  private toolArguments(block: IndexedToolCall): ToolCall["arguments"] {
+    return coerceStringifiedArguments(parseArguments(block.partialJson, block.arguments), this.schemas.get(block.name));
   }
 
   private stopBlock(nativeIndex: number): void {
@@ -284,7 +293,7 @@ class EventTranslator {
     } else if (block.type === "thinking") {
       this.stream.push({ type: "thinking_end", contentIndex, content: block.thinking, partial: this.output });
     } else {
-      block.arguments = parseArguments(block.partialJson, block.arguments);
+      block.arguments = this.toolArguments(block);
       delete (block as Partial<IndexedToolCall>).partialJson;
       this.stream.push({ type: "toolcall_end", contentIndex, toolCall: block, partial: this.output });
     }
@@ -399,7 +408,13 @@ export function streamClaudeCode(
         nativeTranscript?.requestTools ?? preparedTools.nativeTools,
         { ...options, maxTokens },
       );
-      const translator = new EventTranslator(model, output, stream, preparedTools.names);
+      const translator = new EventTranslator(
+        model,
+        output,
+        stream,
+        preparedTools.names,
+        new Map(preparedTools.manifest.map((entry) => [entry.name, entry.inputSchema])),
+      );
 
       const sessionCwd = await resolveSessionCwd(sourceContext.messages);
       if (sessionCwd.rejected) {

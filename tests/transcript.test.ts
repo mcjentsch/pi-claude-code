@@ -11,6 +11,7 @@ import {
   prepareNativeTranscript,
   prepareTools,
   resolveToolName,
+  coerceStringifiedArguments,
   MAX_TOOL_NAME,
   TOOL_PREFIX,
 } from "../src/transcript.ts";
@@ -480,4 +481,12 @@ test("resolves prefixed, bare and re-cased tool names, never guessing between tw
   assert.deepEqual(resolveToolName("GREP", names), { name: "GREP", known: false });
   assert.deepEqual(resolveToolName("MCP__PI__Foo", names), { name: "MCP__PI__Foo", known: false });
   assert.deepEqual(resolveToolName("mcp__pi__powershell", names), { name: "powershell", known: false });
+});
+
+test("parses stringified array and object arguments only when they match the declared type", () => {
+  const schema = { type: "object", properties: { items: { type: "array" }, opts: { type: "object" }, name: { type: "string" } } };
+  assert.deepEqual(coerceStringifiedArguments({ items: "[1,2]", opts: '{"a":1}' }, schema), { items: [1, 2], opts: { a: 1 } });
+  const untouched = { name: "[1]", extra: "[1]", items: "not json", opts: "[1]" };
+  assert.equal(coerceStringifiedArguments(untouched, schema), untouched);
+  assert.equal(coerceStringifiedArguments(untouched, undefined), untouched);
 });
