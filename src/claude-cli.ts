@@ -1254,7 +1254,7 @@ class ClaudeProcess {
 
       for (;;) {
         const event = await this.queue.next(input.signal, this.timeoutMs);
-        if (!event) throw await this.exitError("Claude Code exited before completing its response");
+        if (!event) throw new IncompleteClaudeResponse((await this.exitError("Claude Code exited before completing its response")).message);
         if (event.type === "assistant") {
           const error = nativeErrorText(event);
           if (error !== undefined) nativeError = error;
@@ -1311,7 +1311,7 @@ class ClaudeProcess {
       // Native error assistants are not collected; report their text instead of "Incomplete".
       if (!message && nativeError) throw new Error(`Claude Code API error: ${nativeError}`);
       if (!message || !sawMessageStop || !result) {
-        throw new Error(
+        throw new IncompleteClaudeResponse(
           `Incomplete Claude Code response: assistant, message_stop and one result required${this.stderr ? ` (${this.stderr.trim().slice(-500)})` : ""}`,
         );
       }
@@ -1484,7 +1484,10 @@ registerSessionResourceCleanup((sessionId) => {
   void closeClaudeProcesses(sessionId);
 });
 
-export async function runClaudeRequest(input: RunClaudeInput): Promise<RunClaudeOutput> {
+/** A worker ended without a complete response. Pi does not retry these, so an unsent turn is replayed once here. */
+class IncompleteClaudeResponse extends Error {}
+
+export async function runClaudeRequest(input: RunClaudeInput, retried = false): Promise<RunClaudeOutput> {
   input.signal?.throwIfAborted();
   const plan = launchPlan(input);
   const acquired = await acquireProcess(input, plan);
@@ -1507,10 +1510,15 @@ export async function runClaudeRequest(input: RunClaudeInput): Promise<RunClaude
     return output;
   } catch (error) {
     await discardProcess(acquired);
-    // A warm process can hold stale hidden state. If it failed before streaming
-    // or reaching the API, nothing was shown or charged, so replay once on a fresh process.
-    if (acquired.continuation && !acquired.worker.startedOutput && !input.signal?.aborted) {
-      return runClaudeRequest(input);
+    // A warm process can hold stale hidden state, and a cold one can exit early. If it failed before
+    // streaming or reaching the API, nothing was shown or charged, so replay once on a fresh process.
+    if (
+      !retried &&
+      !acquired.worker.startedOutput &&
+      !input.signal?.aborted &&
+      (acquired.continuation || error instanceof IncompleteClaudeResponse)
+    ) {
+      return runClaudeRequest(input, true);
     }
     throw error;
   }
