@@ -127,7 +127,7 @@ for (const injections of [undefined, [], [{ beforeAssistant: null, content: [tex
       usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
     };
-    assistant.diagnostics = [makeReplayDiagnostic({ role: "assistant", content }, assistant, snapshot) as never];
+    assistant.diagnostics = [makeReplayDiagnostic({ role: "assistant", content }, assistant, snapshot, new Set()) as never];
     const original = structuredClone(assistant);
     const frames = prepareFrames([
       { role: "user", content: "inspect", timestamp: 0 },

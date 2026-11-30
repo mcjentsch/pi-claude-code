@@ -137,7 +137,7 @@ test("replays native signed blocks only while the visible projection is unchange
     stop_reason: "end_turn",
   };
   const nativeSystems = [{ role: "system", content: [{ type: "text", text: "environment" }] }];
-  assistant.diagnostics = [makeReplayDiagnostic(native, assistant, nativeSystems) as never];
+  assistant.diagnostics = [makeReplayDiagnostic(native, assistant, nativeSystems, new Set()) as never];
 
   assert.deepEqual(getInitialSystemMessages([assistant]), nativeSystems);
   const original = prepareFrames([
@@ -351,7 +351,7 @@ test("keeps native replay only for the same model without changing the source hi
       { type: "text" as const, text: "visible" },
     ],
   };
-  assistant.diagnostics = [makeReplayDiagnostic(native, assistant) as never];
+  assistant.diagnostics = [makeReplayDiagnostic(native, assistant, undefined, new Set()) as never];
   const messages: Message[] = [
     { role: "user", content: "go", timestamp: 0 },
     assistant,

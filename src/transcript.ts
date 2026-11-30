@@ -36,7 +36,7 @@ export function resolveToolName(nativeName: string, toolNames: Set<string>): { n
 }
 
 /** Rewrite known tool_use names to their declared native form so history replays the name the API was given. */
-export function canonicalizeToolUseNames(message: NativeMessage, toolNames: Set<string>): void {
+function canonicalizeToolUseNames(message: NativeMessage, toolNames: Set<string>): void {
   for (const block of message.content) {
     if (block.type !== "tool_use") continue;
     const resolved = resolveToolName(block.name, toolNames);
@@ -545,11 +545,11 @@ export function buildExtraBody(
 export function makeReplayDiagnostic(
   message: NativeMessage,
   output: AssistantMessage,
-  initialSystemMessages?: unknown[],
-  toolNames?: Set<string>,
+  initialSystemMessages: unknown[] | undefined,
+  toolNames: Set<string>,
 ) {
   const carried = clone(message);
-  if (toolNames) canonicalizeToolUseNames(carried, toolNames);
+  canonicalizeToolUseNames(carried, toolNames);
   return {
     type: NATIVE_REPLAY_DIAGNOSTIC,
     timestamp: Date.now(),
