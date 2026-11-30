@@ -1489,7 +1489,11 @@ registerSessionResourceCleanup((sessionId) => {
 /** A worker ended without a complete response. Pi does not retry these, so an unsent turn is replayed once here. */
 class IncompleteClaudeResponse extends Error {}
 
-export async function runClaudeRequest(input: RunClaudeInput, retried = false): Promise<RunClaudeOutput> {
+export function runClaudeRequest(input: RunClaudeInput): Promise<RunClaudeOutput> {
+  return runClaudeRequestOnce(input, false);
+}
+
+async function runClaudeRequestOnce(input: RunClaudeInput, retried: boolean): Promise<RunClaudeOutput> {
   input.signal?.throwIfAborted();
   const plan = launchPlan(input);
   const acquired = await acquireProcess(input, plan);
@@ -1520,7 +1524,7 @@ export async function runClaudeRequest(input: RunClaudeInput, retried = false): 
       !input.signal?.aborted &&
       (acquired.continuation || error instanceof IncompleteClaudeResponse)
     ) {
-      return runClaudeRequest(input, true);
+      return runClaudeRequestOnce(input, true);
     }
     throw error;
   }
