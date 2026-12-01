@@ -112,6 +112,7 @@ const STRIPPED_REQUEST_HEADERS = new Set([
   "accept-encoding",
 ]);
 
+export const DEFAULT_UPSTREAM_URL = "https://api.anthropic.com";
 const STRIPPED_RESPONSE_HEADERS = new Set(["connection", "transfer-encoding", "server", "date"]);
 
 /**
@@ -153,12 +154,10 @@ export class TurnRelay {
   private baseUrl?: string;
   private transformRequest?: (body: Buffer) => Buffer;
   private requestBetas: string[] = [];
-  /** Send `sessionId` as Claude Code's session header, so a context proxy keeps one session across worker restarts. */
-  stampSession = false;
-  sessionId?: string;
+  private proxySessionId?: string;
 
   constructor(
-    upstream = "https://api.anthropic.com",
+    upstream = DEFAULT_UPSTREAM_URL,
     private readonly timeoutMs = 180_000,
     onEvent?: (event: AnthropicStreamEvent) => void,
     transformRequest?: (body: Buffer) => Buffer,
@@ -189,6 +188,7 @@ export class TurnRelay {
     onEvent?: (event: AnthropicStreamEvent) => void,
     transformRequest?: (body: Buffer) => Buffer,
     requestBetas: string[] = [],
+    proxySessionId?: string,
   ): void {
     if (this.closed) throw new Error("Claude Code turn relay is closed");
     if (this.active.size > 0) throw new Error("Claude Code turn relay still has an active request");
@@ -204,6 +204,7 @@ export class TurnRelay {
     this.requestBody = undefined;
     this.transformRequest = transformRequest;
     this.requestBetas = requestBetas;
+    this.proxySessionId = proxySessionId;
     this.cancelled = false;
   }
 
@@ -295,7 +296,10 @@ export class TurnRelay {
       }
       headers["accept-encoding"] = "identity";
       headers["content-length"] = body.length;
-      if (this.stampSession && this.sessionId) headers["x-claude-code-session-id"] = this.sessionId;
+      // Claude Code mints a session id per worker; a context proxy in front of Anthropic needs one that outlives it.
+      if (this.proxySessionId && this.upstream.origin !== DEFAULT_UPSTREAM_URL) {
+        headers["x-claude-code-session-id"] = this.proxySessionId;
+      }
       if (this.requestBetas.length > 0) {
         const existing = Array.isArray(headers["anthropic-beta"])
           ? headers["anthropic-beta"].join(",")
