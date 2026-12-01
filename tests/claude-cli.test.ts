@@ -1019,8 +1019,9 @@ test("PI_CLAUDE_CODE_UPSTREAM_URL routes the relay through a prefixed local prox
     for await (const _chunk of request);
     response.writeHead(400).end();
   }, "/bili/https://api.anthropic.com");
-  // Pi's session id replaces the per-worker Claude Code one, so the proxy keeps one session.
-  assert.deepEqual(paths, ["/bili/https://api.anthropic.com/v1/messages pi-session-1"]);
+  // Pi's session id (plus a first-message digest) replaces the per-worker Claude Code one, so the proxy keeps one session.
+  assert.equal(paths.length, 1);
+  assert.match(paths[0]!, /^\/bili\/https:\/\/api\.anthropic\.com\/v1\/messages pi-session-1-[0-9a-f]{12}$/);
 });
 
 test("reports a dropped upstream stream as a retryable error", async () => {
