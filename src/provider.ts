@@ -6,6 +6,7 @@ import { streamClaudeCode } from "./stream.ts";
 const PROVIDER_ENV_NAMES = [
   "PI_CLAUDE_CODE_COMMAND",
   "PI_CLAUDE_CODE_CONFIG_DIR",
+  "PI_CLAUDE_CODE_UPSTREAM_URL",
   "CLAUDE_CONFIG_DIR",
   POWERSHELL_ENV,
 ] as const;

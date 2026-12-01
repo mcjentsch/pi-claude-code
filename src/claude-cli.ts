@@ -985,10 +985,13 @@ export function rewriteInitialRequest(
 const CLAUDE_PROCESS_MAX_AGE_MS = 5 * 60 * 1_000;
 const MAX_CACHED_CLAUDE_PROCESSES = 2;
 
+const DEFAULT_UPSTREAM_URL = "https://api.anthropic.com";
+
 interface ClaudeLaunchPlan {
   env: Record<string, string>;
   fingerprint: string;
   timeoutMs: number;
+  upstreamUrl: string;
 }
 
 function canonicalJson(value: unknown): string {
@@ -1019,9 +1022,12 @@ function frameHistoryHash(frames: NativeFrame[]): string {
 function launchPlan(input: RunClaudeInput): ClaudeLaunchPlan {
   const timeoutMs = input.timeoutMs ?? 180_000;
   const env = processEnvironment(input.env, input.extraBody);
+  // PI_CLAUDE_CODE_UPSTREAM_URL points the turn relay at a local context proxy (e.g. billion-context) instead of Anthropic.
+  const upstreamUrl = input.upstreamUrl ?? (envValue(env, "PI_CLAUDE_CODE_UPSTREAM_URL") || DEFAULT_UPSTREAM_URL);
   return {
     env,
     timeoutMs,
+    upstreamUrl,
     fingerprint: digest({
       command: configuredCommand(env),
       cwd: resolve(input.cwd ?? process.cwd()),
@@ -1031,7 +1037,7 @@ function launchPlan(input: RunClaudeInput): ClaudeLaunchPlan {
       model: input.model,
       systemPrompt: input.systemPrompt,
       timeoutMs,
-      upstreamUrl: input.upstreamUrl ?? "https://api.anthropic.com",
+      upstreamUrl,
     }),
   };
 }
@@ -1080,7 +1086,9 @@ class ClaudeProcess {
         writeFile(systemPath, input.systemPrompt, "utf8"),
       ]);
 
-      relay = new TurnRelay(input.upstreamUrl ?? "https://api.anthropic.com", plan.timeoutMs);
+      relay = new TurnRelay(plan.upstreamUrl, plan.timeoutMs);
+      // Claude Code mints a new session id per worker; a custom upstream (a context proxy) needs Pi's stable one.
+      if (plan.upstreamUrl !== DEFAULT_UPSTREAM_URL) relay.sessionId = input.sessionId;
       const env = { ...plan.env, ANTHROPIC_BASE_URL: await relay.start() };
       const mcp = {
         mcpServers: {
