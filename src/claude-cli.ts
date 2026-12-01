@@ -1005,6 +1005,12 @@ function canonicalJson(value: unknown): string {
     .join(",")}}`;
 }
 
+/** Keyed on Pi's first message too: a Pi compaction replaces it, so a context proxy starts a fresh
+ * session instead of re-applying folds to history Pi already summarized. */
+export function proxySessionId(sessionId: string, frames: NativeFrame[]): string {
+  return `${sessionId}-${digest(frames[0]?.message.content).slice(0, 12)}`;
+}
+
 function digest(value: unknown): string {
   return createHash("sha256").update(canonicalJson(value)).digest("hex");
 }
@@ -1226,11 +1232,7 @@ class ClaudeProcess {
       if (event.type === "message_stop") sawMessageStop = true;
       input.onEvent?.(event);
     };
-    // Keyed on Pi's first message too: a Pi compaction replaces it, so the proxy starts a fresh
-    // session instead of re-applying folds to history Pi already summarized.
-    if (this.relay.stampSession && input.sessionId) {
-      this.relay.sessionId = `${input.sessionId}-${digest(input.frames[0]?.message.content).slice(0, 12)}`;
-    }
+    if (this.relay.stampSession && input.sessionId) this.relay.sessionId = proxySessionId(input.sessionId, input.frames);
     this.relay.beginTurn(
       deliver,
       (body) => rewriteInitialRequest(body, input.frames, input.initialSystemMessages, input.nativeSystemInjections),

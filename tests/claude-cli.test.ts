@@ -10,6 +10,7 @@ import {
   closeClaudeProcesses,
   discoverClaudeModels,
   getClaudeStatus,
+  proxySessionId,
   rewriteInitialRequest,
   runClaudeRequest,
 } from "../src/claude-cli.ts";
@@ -1011,6 +1012,13 @@ for await (const line of input) {
     await rm(root, { recursive: true, force: true });
   }
 }
+
+test("proxySessionId holds across turns and changes when a compaction replaces the first message", () => {
+  const user = (text: string) => ({ type: "user" as const, message: { role: "user" as const, content: [{ type: "text" as const, text }] } });
+  const first = proxySessionId("s", [user("hi")]);
+  assert.equal(proxySessionId("s", [user("hi"), user("more")]), first);
+  assert.notEqual(proxySessionId("s", [user("summary"), user("more")]), first);
+});
 
 test("PI_CLAUDE_CODE_UPSTREAM_URL routes the relay through a prefixed local proxy", async () => {
   const paths: string[] = [];
