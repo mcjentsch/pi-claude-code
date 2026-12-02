@@ -1088,7 +1088,7 @@ class ClaudeProcess {
 
       relay = new TurnRelay(plan.upstreamUrl, plan.timeoutMs);
       // Claude Code mints a new session id per worker; a custom upstream (a context proxy) needs Pi's stable one.
-      relay.stampSession = plan.upstreamUrl !== DEFAULT_UPSTREAM_URL;
+      if (plan.upstreamUrl !== DEFAULT_UPSTREAM_URL) relay.sessionId = input.sessionId;
       const env = { ...plan.env, ANTHROPIC_BASE_URL: await relay.start() };
       const mcp = {
         mcpServers: {
@@ -1226,11 +1226,6 @@ class ClaudeProcess {
       if (event.type === "message_stop") sawMessageStop = true;
       input.onEvent?.(event);
     };
-    // Keyed on Pi's first message too: a Pi compaction replaces it, so the proxy starts a fresh
-    // session instead of re-applying folds to history Pi already summarized.
-    if (this.relay.stampSession && input.sessionId) {
-      this.relay.sessionId = `${input.sessionId}-${digest(input.frames[0]?.message.content).slice(0, 12)}`;
-    }
     this.relay.beginTurn(
       deliver,
       (body) => rewriteInitialRequest(body, input.frames, input.initialSystemMessages, input.nativeSystemInjections),
