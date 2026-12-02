@@ -933,7 +933,6 @@ for await (const line of input) {
  */
 async function failingUpstreamTurn(
   upstream?: (request: http.IncomingMessage, response: http.ServerResponse) => void,
-  envUpstreamPath?: string,
 ): Promise<{ message: string; retryable: boolean }> {
   let server: http.Server | undefined;
   let port: number;
@@ -989,15 +988,8 @@ for await (const line of input) {
       systemPrompt: "system",
       manifest: [],
       extraBody: { tools: [] },
-      ...(envUpstreamPath === undefined
-        ? { env: { PI_CLAUDE_CODE_COMMAND: executable }, upstreamUrl: `http://127.0.0.1:${port}` }
-        : {
-            env: {
-              PI_CLAUDE_CODE_COMMAND: executable,
-              PI_CLAUDE_CODE_UPSTREAM_URL: `http://127.0.0.1:${port}${envUpstreamPath}`,
-            },
-            sessionId: "pi-session-1",
-          }),
+      env: { PI_CLAUDE_CODE_COMMAND: executable },
+      upstreamUrl: `http://127.0.0.1:${port}`,
       timeoutMs: 5_000,
     }).then(
       () => assert.fail("expected the upstream failure to fail the turn"),
@@ -1011,17 +1003,6 @@ for await (const line of input) {
     await rm(root, { recursive: true, force: true });
   }
 }
-
-test("PI_CLAUDE_CODE_UPSTREAM_URL routes the relay through a prefixed local proxy", async () => {
-  const paths: string[] = [];
-  await failingUpstreamTurn(async (request, response) => {
-    paths.push(`${request.url} ${request.headers["x-claude-code-session-id"]}`);
-    for await (const _chunk of request);
-    response.writeHead(400).end();
-  }, "/bili/https://api.anthropic.com");
-  // Pi's session id replaces the per-worker Claude Code one, so the proxy keeps one session.
-  assert.deepEqual(paths, ["/bili/https://api.anthropic.com/v1/messages pi-session-1"]);
-});
 
 test("reports a dropped upstream stream as a retryable error", async () => {
   // Anthropic answers 200, starts streaming, then the connection drops.

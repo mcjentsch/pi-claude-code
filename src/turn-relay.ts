@@ -153,8 +153,6 @@ export class TurnRelay {
   private baseUrl?: string;
   private transformRequest?: (body: Buffer) => Buffer;
   private requestBetas: string[] = [];
-  /** Pi's session id, sent as Claude Code's session header so a context proxy keeps one session across worker restarts. */
-  sessionId?: string;
 
   constructor(
     upstream = "https://api.anthropic.com",
@@ -294,7 +292,6 @@ export class TurnRelay {
       }
       headers["accept-encoding"] = "identity";
       headers["content-length"] = body.length;
-      if (this.sessionId) headers["x-claude-code-session-id"] = this.sessionId;
       if (this.requestBetas.length > 0) {
         const existing = Array.isArray(headers["anthropic-beta"])
           ? headers["anthropic-beta"].join(",")

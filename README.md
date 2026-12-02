@@ -68,11 +68,6 @@ These environment variables are optional:
   (default: `claude`).
 - `PI_CLAUDE_CODE_CONFIG_DIR`: Claude Code config directory to use. The
   extension passes it to Claude Code as `CLAUDE_CONFIG_DIR`.
-- `PI_CLAUDE_CODE_UPSTREAM_URL`: where the local turn relay forwards each
-  request (default: `https://api.anthropic.com`). Must be HTTPS or loopback
-  HTTP; a path is kept as a prefix, so a local context proxy such as
-  billion-context works as
-  `http://127.0.0.1:8787/bili/https://api.anthropic.com`.
 - `PI_CLAUDE_CODE_POWERSHELL`: PowerShell executable used to run a `.ps1`
   `PI_CLAUDE_CODE_COMMAND` (default: `pwsh` when installed, otherwise
   `powershell.exe`).
