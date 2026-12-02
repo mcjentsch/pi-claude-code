@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 import { spawn, type ChildProcess } from "node:child_process";
 import { registerSessionResourceCleanup } from "@earendil-works/pi-ai";
-import { DEFAULT_UPSTREAM_URL, TurnRelay } from "./turn-relay.ts";
+import { TurnRelay } from "./turn-relay.ts";
 import { usageCreditsAllowed, usageCreditsChargeError, type RateLimitInfo } from "./billing.ts";
 import { envFlagEnabled, shortCache } from "./env.ts";
 import type { DiscoveredClaudeModel } from "./model-catalog.ts";
@@ -985,6 +985,7 @@ export function rewriteInitialRequest(
 const CLAUDE_PROCESS_MAX_AGE_MS = 5 * 60 * 1_000;
 const MAX_CACHED_CLAUDE_PROCESSES = 2;
 
+const DEFAULT_UPSTREAM_URL = "https://api.anthropic.com";
 
 interface ClaudeLaunchPlan {
   env: Record<string, string>;
@@ -1092,6 +1093,8 @@ class ClaudeProcess {
       ]);
 
       relay = new TurnRelay(plan.upstreamUrl, plan.timeoutMs);
+      // Claude Code mints a new session id per worker; a custom upstream (a context proxy) needs Pi's stable one.
+      relay.stampSession = plan.upstreamUrl !== DEFAULT_UPSTREAM_URL;
       const env = { ...plan.env, ANTHROPIC_BASE_URL: await relay.start() };
       const mcp = {
         mcpServers: {
@@ -1229,11 +1232,11 @@ class ClaudeProcess {
       if (event.type === "message_stop") sawMessageStop = true;
       input.onEvent?.(event);
     };
+    if (this.relay.stampSession && input.sessionId) this.relay.sessionId = proxySessionId(input.sessionId, input.frames);
     this.relay.beginTurn(
       deliver,
       (body) => rewriteInitialRequest(body, input.frames, input.initialSystemMessages, input.nativeSystemInjections),
       input.betas,
-      input.sessionId && proxySessionId(input.sessionId, input.frames),
     );
 
     const abort = () => {
