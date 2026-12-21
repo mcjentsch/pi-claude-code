@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Model } from "@earendil-works/pi-ai";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
 export const PROVIDER_ID = "claude-code";
 export const API_ID = "claude-code-stream-json";
@@ -18,10 +21,23 @@ export interface DiscoveredClaudeModel {
   supportsAutoMode?: boolean;
 }
 
+/** Anthropic models Pi has saved from pi.dev, which can be newer than the ones bundled with Pi. */
+function storedAnthropicModels(): Record<string, Model<"anthropic-messages">> {
+  try {
+    const store = JSON.parse(readFileSync(join(getAgentDir(), "models-store.json"), "utf8"));
+    return Object.fromEntries(store.anthropic.models.map((model: Model<"anthropic-messages">) => [model.id, model]));
+  } catch {
+    return {};
+  }
+}
+
 // Pi exposes providers/all to extensions, but not individual generated model files.
-const BUILTIN_ANTHROPIC_MODELS: Record<string, Model<"anthropic-messages">> = Object.fromEntries(
-  getBuiltinModels("anthropic").map((model) => [model.id, model]),
-);
+// Bundled models come last so a stale store never overrides them.
+// TODO(limit): read once at load, so a model Pi saves during this run gets its details on the next start.
+const BUILTIN_ANTHROPIC_MODELS: Record<string, Model<"anthropic-messages">> = {
+  ...storedAnthropicModels(),
+  ...Object.fromEntries(getBuiltinModels("anthropic").map((model) => [model.id, model])),
+};
 const NATIVE_ROUTE_BY_ID = new Map<string, string>();
 const NATIVE_TOOL_CHANGES_BY_ID = new Map<string, boolean>();
 const ADAPTIVE_THINKING_BY_ID = new Map<string, boolean>();
