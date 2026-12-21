@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Model } from "@earendil-works/pi-ai";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
@@ -22,9 +23,9 @@ export interface DiscoveredClaudeModel {
 }
 
 /** Anthropic models Pi has saved from pi.dev, which can be newer than the ones bundled with Pi. */
-function storedAnthropicModels(): Record<string, Model<"anthropic-messages">> {
+function storedAnthropicModels(agentDir: string): Record<string, Model<"anthropic-messages">> {
   try {
-    const store = JSON.parse(readFileSync(join(getAgentDir(), "models-store.json"), "utf8"));
+    const store = JSON.parse(readFileSync(join(agentDir, "models-store.json"), "utf8"));
     return Object.fromEntries(store.anthropic.models.map((model: Model<"anthropic-messages">) => [model.id, model]));
   } catch {
     return {};
@@ -35,7 +36,9 @@ function storedAnthropicModels(): Record<string, Model<"anthropic-messages">> {
 // Bundled models come last so a stale store never overrides them.
 // TODO(limit): read once at load, so a model Pi saves during this run gets its details on the next start.
 const BUILTIN_ANTHROPIC_MODELS: Record<string, Model<"anthropic-messages">> = {
-  ...storedAnthropicModels(),
+  // Pi saves this list only for a profile with an Anthropic login; other profiles use the default one's.
+  ...storedAnthropicModels(join(homedir(), ".pi", "agent")),
+  ...storedAnthropicModels(getAgentDir()),
   ...Object.fromEntries(getBuiltinModels("anthropic").map((model) => [model.id, model])),
 };
 const NATIVE_ROUTE_BY_ID = new Map<string, string>();
